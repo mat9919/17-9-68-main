@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G4S ผลัด B - ระบบคำนวณรายได้</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #1a1a1a;
+      color: white;
+    }
+    .btn {
+      padding: 0.5rem 1rem;
+      border-radius: 0.375rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-primary { background-color: #3b82f6; }
+    .btn-danger { background-color: #ef4444; }
+    .btn-warning { background-color: #f59e0b; }
+    .btn-success { background-color: #10b981; }
+    .btn-secondary { background-color: #6b7280; }
+    .btn:hover { opacity: 0.9; }
+  </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen p-4">
+  <div id="app"></div>
+
+  <script>
+    // สร้าง DOM จาก JavaScript
+    const app = document.getElementById('app');
+
+    // ข้อมูลพนักงาน
+    let employees = [
+      { id: 1, firstName: 'สมชาย', lastName: 'ใจดี', code: 'G4S001', days: Array(31).fill(''), earnings: {}, expenses: {} },
+      { id: 2, firstName: 'สุขุม', lastName: 'มีเงิน', code: 'G4S002', days: Array(31).fill(''), earnings: {}, expenses: {} },
+      { id: 3, firstName: 'จันทร์', lastName: 'แสงสว่าง', code: 'G4S003', days: Array(31).fill(''), earnings: {}, expenses: {} }
+    ];
+
+    // สถานะ
+    let isAdminMode = false;
+    let currentMonth = new Date().getMonth();
+    let currentYear = new Date().getFullYear();
+    let password = '';
+    let searchTerm = '';
+
+    // สร้างวันที่ 16 ถึง 15 ของเดือนถัดไป
+    function generateDateRange() {
+      const dates = [];
+      const startDate = new Date(currentYear, currentMonth, 16);
+      
+      // 16 ถึง 31/30 ของเดือนปัจจุบัน
+      let currentDate = new Date(startDate);
+      while (currentDate.getMonth() === currentMonth) {
+        dates.push(currentDate.getDate());
+        currentDate.setDate(currentDate.getDate() + 1);
+      }
+      
+      // 1 ถึง 15 ของเดือนถัดไป
+      currentDate = new Date(currentYear, currentMonth + 1, 1);
+      for (let i = 1; i <= 15; i++) {
+        dates.push(currentDate.getDate());
+        currentDate.setDate(currentDate.getDate() + 1);
+      }
+      
+      return dates;
+    }
+
+    const dateRange = generateDateRange();
+
+    // เดือนและปี
+    const monthNames = [
+      'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+      'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+    ];
+    
+    const yearRange = Array.from({ length: 10 }, (_, i) => currentYear - 5 + i);
+
+    // แสดงหน้า login admin
+    function renderLogin() {
+      app.innerHTML = `
+        <div class="bg-gray-800 rounded-lg p-6 w-full max-w-md mx-auto mt-10">
+          <h1 class="text-2xl font-bold text-center mb-6">เข้าสู่ระบบ Admin</h1>
+          <div class="mb-4">
+            <label class="block text-sm mb-2">รหัสผ่าน:</label>
+            <input type="password" id="password" class="w-full p-3 bg-gray-700 text-white rounded border border-gray-600" placeholder="กรุณากรอกรหัสผ่าน" autofocus />
+          </div>
+          <button onclick="handleAdminLogin()" class="bg-blue-600 hover:bg-blue-700 w-full py-3 rounded-lg text-lg font-bold transition-colors">เข้าสู่ระบบ</button>
+        </div>
+      `;
+    }
+
+    // แสดงหน้า normal
+    function renderHome() {
+      const filteredEmployees = employees.filter(emp => 
+        emp.firstName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        emp.lastName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        emp.code.toLowerCase().includes(searchTerm.toLowerCase())
+      );
+
+      app.innerHTML = `
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 space-y-2 sm:space-y-0">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center space-y-2 sm:space-y-0 sm:space-x-4">
+            <select onchange="setCurrentMonth(this.value)" class="bg-gray-800 text-white p-2 rounded border border-gray-600">
+              ${monthNames.map((month, index) => `<option value="${index}" ${index === currentMonth ? 'selected' : ''}>${month}</option>`).join('')}
+            </select>
+            <select onchange="setCurrentYear(this.value)" class="bg-gray-800 text-white p-2 rounded border border-gray-600">
+              ${yearRange.map(year => `<option value="${year}" ${year === currentYear ? 'selected' : ''}>${year}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center space-x-2 w-full sm:w-auto">
+            <input type="text" id="search" placeholder="ค้นหาชื่อ/รหัส..." value="${searchTerm}" oninput="setSearchTerm(this.value)" class="flex-1 bg-gray-800 text-white p-2 rounded border border-gray-600" />
+            <button onclick="setAdminMode(true)" class="bg-yellow-600 hover:bg-yellow-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors">Admin</button>
+          </div>
+        </div>
+
+        <div class="bg-gray-800 rounded-lg p-3 mb-4">
+          <div class="flex justify-between text-sm">
+            <span>วันที่ ${dateRange[0]} ${monthNames[currentMonth]} ${currentYear} - ${dateRange[dateRange.length - 1]} ${monthNames[(currentMonth + 1) % 12]} ${currentMonth === 11 ? currentYear + 1 : currentYear}</span>
+            <span>${dateRange.length} วัน</span>
+          </div>
+        </div>
+
+        <div class="space-y-4">
+          ${filteredEmployees.map(emp => {
+            const totals = calculateTotalEarnings(emp);
+            return `
+              <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
+                <div class="flex justify-between items-start mb-3">
+                  <div>
+                    <h3 class="font-bold text-lg">${emp.firstName} ${emp.lastName}</h3>
+                    <p class="text-gray-300">รหัส: ${emp.code}</p>
+                  </div>
+                  <button onclick="showSummary(${emp.id})" class="bg-purple-600 hover:bg-purple-700 px-3 py-1 rounded text-sm font-medium transition-colors">สรุป</button>
+                </div>
+
+                <div class="grid grid-cols-7 gap-1 mb-4">
+                  ${dateRange.map((date, idx) => {
+                    const status = emp.days[idx];
+                    let bgColor = 'bg-gray-200';
+                    let textColor = 'text-gray-800';
+                    let label = '';
+                    
+                    if (status === 'N') {
+                      bgColor = 'bg-green-500';
+                      textColor = 'text-white';
+                      label = 'N';
+                    } else if (status === 'F') {
+                      bgColor = 'bg-red-500';
+                      textColor = 'text-white';
+                      label = 'F';
+                    }
+
+                    return `
+                      <div class="text-center">
+                        <div class="text-xs text-gray-400 mb-1">${date}</div>
+                        <button onclick="toggleAttendance(${emp.id}, ${idx})" class="w-full h-10 rounded text-sm font-bold ${bgColor} ${textColor} transition-colors duration-200">${label}</button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+
+                <div class="mt-4 p-3 bg-gray-700 rounded-lg">
+                  <div class="flex justify-between text-sm">
+                    <span>ค่าแรงพื้นฐาน (${totals.basePay / 600} วัน):</span>
+                    <span class="font-bold text-green-400">${totals.basePay.toLocaleString()} บาท</span>
+                  </div>
+                  ${totals.bonus7Day > 0 ? `<div class="flex justify-between text-sm mt-1"><span>โบนัส 7DAY:</span><span class="font-bold text-green-400">${totals.bonus7Day.toLocaleString()} บาท</span></div>` : ''}
+                  ${Object.keys(emp.earnings).filter(k => emp.earnings[k] > 0).map(key => {
+                    const label = key === 'holiday' ? 'วันหยุดนักขัตฤกษ์' : 
+                                  key === 'allowance' ? 'เบี้ยเลี้ยง' :
+                                  key === 'performance' ? 'เบี้ยขยัน' :
+                                  'ค่าจราจร';
+                    return `<div class="flex justify-between text-sm mt-1"><span>${label}:</span><span class="font-bold text-green-400">${emp.earnings[key].toLocaleString()} บาท</span></div>`;
+                  }).join('')}
+                  ${Object.keys(emp.expenses).filter(k => emp.expenses[k] > 0).map(key => {
+                    const label = key === 'socialSecurity' ? 'ประกันสังคม' : 
+                                  key === 'lifeInsurance' ? 'ประกันชีวิต' :
+                                  key === 'advance' ? 'เบิกล่วงหน้า' :
+                                  'เบิกอุปกรณ์';
+                    return `<div class="flex justify-between text-sm mt-1"><span>${label}:</span><span class="font-bold text-red-400">-${emp.expenses[key].toLocaleString()} บาท</span></div>`;
+                  }).join('')}
+                  <div class="border-t border-gray-600 mt-2 pt-2 flex justify-between font-bold">
+                    <span>รวมสุทธิ:</span>
+                    <span class="text-blue-400">${totals.netPay.toLocaleString()} บาท</span>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    // แสดงหน้า admin
+    function renderAdmin() {
+      app.innerHTML = `
+        <div class="flex justify-between items-center mb-4">
+          <h1 class="text-xl font-bold">ระบบจัดการ G4S ผลัด B</h1>
+          <button onclick="setAdminMode(false)" class="bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors">ออก Admin</button>
+        </div>
+
+        <button onclick="addEmployee()" class="bg-blue-600 hover:bg-blue-700 w-full py-3 rounded-lg mb-4 text-lg font-bold transition-colors">เพิ่มพนักงาน</button>
+
+        <div class="space-y-4">
+          ${employees.map(emp => {
+            return `
+              <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
+                <div class="flex justify-between items-start mb-3">
+                  <div>
+                    <h3 class="font-bold text-lg">${emp.firstName} ${emp.lastName}</h3>
+                    <p class="text-gray-300">รหัส: ${emp.code}</p>
+                  </div>
+                  <div class="flex space-x-2">
+                    <button onclick="editEmployee(${emp.id}, 'firstName', prompt('แก้ไขชื่อ:', '${emp.firstName}') || '${emp.firstName}')" class="bg-yellow-600 hover:bg-yellow-700 p-2 rounded-lg text-sm transition-colors">✏️</button>
+                    <button onclick="deleteEmployee(${emp.id})" class="bg-red-600 hover:bg-red-700 p-2 rounded-lg text-sm transition-colors">🗑️</button>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 mb-4">
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">ชื่อ:</label>
+                    <input type="text" value="${emp.firstName}" onchange="editEmployee(${emp.id}, 'firstName', this.value)" class="w-full p-2 bg-gray-700 text-white rounded border border-gray-600" />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-gray-300 mb-1">นามสกุล:</label>
+                    <input type="text" value="${emp.lastName}" onchange="editEmployee(${emp.id}, 'lastName', this.value)" class="w-full p-2 bg-gray-700 text-white rounded border border-gray-600" />
+                  </div>
+                </div>
+
+                <div class="mb-4">
+                  <h4 class="font-bold text-green-400 mb-2">รายรับ</h4>
+                  <div class="grid grid-cols-2 gap-2 mb-2">
+                    <div class="flex items-center">
+                      <span class="text-sm flex-1">วันหยุดนักขัตฤกษ์</span>
+                      <input type="number" value="${emp.earnings.holiday || ''}" onchange="updateAmount(${emp.id}, 'earnings', 'holiday', this.value)" class="w-20 p-1 bg-gray-700 text-white rounded border border-gray-600 text-right" placeholder="0" />
+                    </div>
+                    <div class="flex items-center">
+                      <span class="text-sm flex-1">เบี้ยเลี้ยง</span>
+                      <input type="number" value="${emp.earnings.allowance || ''}" onchange="updateAmount(${emp.id}, 'earnings', 'allowance', this.value)" class="w-20 p-1 bg-gray-700 text-white rounded border border-gray-600 text-right" placeholder="0" />
+                    </div>
+                    <div class="flex items-center">
+                      <span class="text-sm flex-1">เบี้ยขยัน</span>
+                      <input type="number" value="${emp.earnings.performance || ''}" onchange="updateAmount(${emp.id}, 'earnings', 'performance', this.value)" class="w-20 p-1 bg-gray-700 text-white rounded border border-gray-600 text-right" placeholder="0" />
+                    </div>
+                    <div class="flex items-center">
+                      <span class="text-sm flex-1">ค่าจราจร</span>
+                      <input type="number" value="${emp.earnings.transportation || ''}" onchange="updateAmount(${emp.id}, 'earnings', 'transportation', this.value)" class="w-20 p-1 bg-gray-700 text-white rounded border border-gray-600 text-right" placeholder="0" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mb-4">
+                  <h4 class="font-bold text-red-400 mb-2">รายจ่าย</h4>
+                  <div class="grid grid-cols-2 gap-2 mb-2">
+                    <div class="flex items-center">
+                      <span class="text-sm flex-1">ประกันสังคม</span>
+                      <input type="number" value="${emp.expenses.socialSecurity || ''}" onchange="updateAmount(${emp.id}, 'expenses', 'socialSecurity', this.value)" class="w-20 p-1 bg-gray-700 text-white rounded border border-gray-600 text-right" placeholder="0" />
+                    </div>
+                    <div class="flex items-center">
+                      <span class="text-sm flex-1">ประกันชีวิต</span>
+                      <input type="number" value="${emp.expenses.lifeInsurance || ''}" onchange="updateAmount(${emp.id}, 'expenses', 'lifeInsurance', this.value)" class="w-20 p-1 bg-gray-700 text-white rounded border border-gray-600 text-right" placeholder="0" />
+                    </div>
+                    <div class="flex items-center">
+                      <span class="text-sm flex-1">เบิกล่วงหน้า</span>
+                      <input type="number" value="${emp.expenses.advance || ''}" onchange="updateAmount(${emp.id}, 'expenses', 'advance', this.value)" class="w-20 p-1 bg-gray-700 text-white rounded border border-gray-600 text-right" placeholder="0" />
+                    </div>
+                    <div class="flex items-center">
+                      <span class="text-sm flex-1">เบิกอุปกรณ์</span>
+                      <input type="number" value="${emp.expenses.equipment || ''}" onchange="updateAmount(${emp.id}, 'expenses', 'equipment', this.value)" class="w-20 p-1 bg-gray-700 text-white rounded border border-gray-600 text-right" placeholder="0" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-7 gap-1 mb-4">
+                  ${dateRange.map((date, idx) => {
+                    const status = emp.days[idx];
+                    let bgColor = 'bg-gray-200';
+                    let textColor = 'text-gray-800';
+                    let label = '';
+                    
+                    if (status === 'N') {
+                      bgColor = 'bg-green-500';
+                      textColor = 'text-white';
+                      label = 'N';
+                    } else if (status === 'F') {
+                      bgColor = 'bg-red-500';
+                      textColor = 'text-white';
+                      label = 'F';
+                    }
+
+                    return `
+                      <div class="text-center">
+                        <div class="text-xs text-gray-400 mb-1">${date}</div>
+                        <button onclick="toggleAttendance(${emp.id}, ${idx})" class="w-full h-10 rounded text-sm font-bold ${bgColor} ${textColor} transition-colors duration-200">${label}</button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+
+                <button onclick="showSummary(${emp.id})" class="bg-purple-600 hover:bg-purple-700 w-full py-2 rounded-lg text-sm font-medium transition-colors">สรุปรายได้</button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    // คำนวณรายได้
+    function calculateTotalEarnings(emp) {
+      let basePay = 0;
+      let bonus7Day = 0;
+      let totalEarnings = 0;
+      
+      const workingDays = emp.days.filter(day => day === 'N').length;
+      basePay = workingDays * 600;
+
+      let consecutiveCount = 0;
+      for (let i = 0; i < emp.days.length; i++) {
+        if (emp.days[i] === 'N') {
+          consecutiveCount++;
+          if (consecutiveCount === 7) {
+            bonus7Day += 600;
+            consecutiveCount = 0;
+          }
+        } else {
+          consecutiveCount = 0;
+        }
+      }
+
+      totalEarnings = basePay + bonus7Day +
+        (emp.earnings.holiday || 0) +
+        (emp.earnings.allowance || 0) +
+        (emp.earnings.performance || 0) +
+        (emp.earnings.transportation || 0);
+
+      const totalExpenses = 
+        (emp.expenses.socialSecurity || 0) +
+        (emp.expenses.lifeInsurance || 0) +
+        (emp.expenses.advance || 0) +
+        (emp.expenses.equipment || 0);
+
+      return {
+        basePay,
+        bonus7Day,
+        totalEarnings,
+        totalExpenses,
+        netPay: totalEarnings - totalExpenses
+      };
+    }
+
+    // ฟังก์ชันควบคุม
+    function handleAdminLogin() {
+      password = document.getElementById('password').value;
+      if (password === 'admin') {
+        isAdminMode = true;
+        renderAdmin();
+      } else {
+        alert('รหัสผ่านไม่ถูกต้อง');
+      }
+    }
+
+    function toggleAttendance(empId, dayIndex) {
+      employees = employees.map(emp => {
+        if (emp.id === empId) {
+          const newDays = [...emp.days];
+          if (newDays[dayIndex] === 'N') {
+            newDays[dayIndex] = 'F';
+          } else if (newDays[dayIndex] === 'F') {
+            newDays[dayIndex] = '';
+          } else {
+            newDays[dayIndex] = 'N';
+          }
+          return { ...emp, days: newDays };
+        }
+        return emp;
+      });
+      renderHome();
+    }
+
+    function addEmployee() {
+      const newId = Math.max(...employees.map(e => e.id), 0) + 1;
+      const newCode = `G4S${newId.toString().padStart(3, '0')}`;
+      employees.push({
+        id: newId,
+        firstName: '',
+        lastName: '',
+        code: newCode,
+        days: Array(31).fill(''),
+        earnings: {},
+        expenses: {}
+      });
+      renderAdmin();
+    }
+
+    function deleteEmployee(id) {
+      employees = employees.filter(emp => emp.id !== id);
+      renderAdmin();
+    }
+
+    function editEmployee(id, field, value) {
+      employees = employees.map(emp => emp.id === id ? { ...emp, [field]: value } : emp);
+      renderAdmin();
+    }
+
+    function updateAmount(empId, type, key, value) {
+      employees = employees.map(emp => {
+        if (emp.id === empId) {
+          if (type === 'earnings') {
+            return { ...emp, earnings: { ...emp.earnings, [key]: parseFloat(value) || 0 } };
+          } else {
+            return { ...emp, expenses: { ...emp.expenses, [key]: parseFloat(value) || 0 } };
+          }
+        }
+        return emp;
+      });
+      renderAdmin();
+    }
+
+    function setSearchTerm(term) {
+      searchTerm = term;
+      renderHome();
+    }
+
+    function setCurrentMonth(month) {
+      currentMonth = parseInt(month);
+      dateRange = generateDateRange();
+      renderHome();
+    }
+
+    function setCurrentYear(year) {
+      currentYear = parseInt(year);
+      dateRange = generateDateRange();
+      renderHome();
+    }
+
+    function setAdminMode(mode) {
+      isAdminMode = mode;
+      if (mode) {
+        renderAdmin();
+      } else {
+        renderHome();
+      }
+    }
+
+    function showSummary(empId) {
+      const emp = employees.find(e => e.id === empId);
+      if (!emp) return;
+
+      const totals = calculateTotalEarnings(emp);
+      const popup = document.createElement('div');
+      popup.innerHTML = `
+        <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div class="bg-gray-800 rounded-lg p-6 w-full max-w-md max-h-96 overflow-y-auto">
+            <div class="flex justify-between items-center mb-4">
+              <h2 class="text-xl font-bold">สรุปรายได้</h2>
+              <button onclick="this.parentElement.parentElement.remove()" class="text-gray-400 hover:text-white text-2xl">×</button>
+            </div>
+            
+            <div class="space-y-3">
+              <div class="flex justify-between">
+                <span>ชื่อ-สกุล:</span>
+                <span class="font-bold">${emp.firstName} ${emp.lastName}</span>
+              </div>
+              
+              <div class="flex justify-between">
+                <span>รหัส:</span>
+                <span class="font-bold">${emp.code}</span>
+              </div>
+              
+              <div class="border-t border-gray-600 pt-3">
+                <div class="flex justify-between">
+                  <span>ค่าแรงพื้นฐาน (${totals.basePay / 600} วัน):</span>
+                  <span class="text-green-400 font-bold">${totals.basePay.toLocaleString()} บาท</span>
+                </div>
+                
+                ${totals.bonus7Day > 0 ? `<div class="flex justify-between"><span>โบนัส 7DAY:</span><span class="text-green-400 font-bold">${totals.bonus7Day.toLocaleString()} บาท</span></div>` : ''}
+                
+                ${Object.keys(emp.earnings).filter(k => emp.earnings[k] > 0).map(key => {
+                  const label = key === 'holiday' ? 'วันหยุดนักขัตฤกษ์' : 
+                                key === 'allowance' ? 'เบี้ยเลี้ยง' :
+                                key === 'performance' ? 'เบี้ยขยัน' :
+                                'ค่าจราจร';
+                  return `<div class="flex justify-between"><span>${label}:</span><span class="text-green-400 font-bold">${emp.earnings[key].toLocaleString()} บาท</span></div>`;
+                }).join('')}
+                
+                ${Object.keys(emp.expenses).filter(k => emp.expenses[k] > 0).map(key => {
+                  const label = key === 'socialSecurity' ? 'ประกันสังคม' : 
+                                key === 'lifeInsurance' ? 'ประกันชีวิต' :
+                                key === 'advance' ? 'เบิกล่วงหน้า' :
+                                'เบิกอุปกรณ์';
+                  return `<div class="flex justify-between"><span>${label}:</span><span class="text-red-400 font-bold">-${emp.expenses[key].toLocaleString()} บาท</span></div>`;
+                }).join('')}
+                
+                <div class="border-t border-gray-600 mt-3 pt-3 flex justify-between font-bold">
+                  <span>รายได้สุทธิ:</span>
+                  <span class="text-blue-400">${totals.netPay.toLocaleString()} บาท</span>
+                </div>
+              </div>
+            </div>
+            
+            <button onclick="this.parentElement.parentElement.remove()" class="bg-blue-600 hover:bg-blue-700 w-full py-2 rounded-lg mt-4 font-medium transition-colors">ปิด</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(popup);
+    }
+
+    // เริ่มต้น
+    renderLogin();
+  </script>
+</body>
+</html>
